@@ -45,13 +45,15 @@ The nurse will give you one long free-text dictation that may contain:
 From the dictation below, extract ALL clinically relevant information and format it into a clear, user-friendly note with the following sections in EXACT order:
 
 1. Patient Information & Emergency contact
-2. Doctor's orders
-3. History & Diagnosis
-4. Physical Examination
-5. Head-to-Toe Assessment
-6. Functional & Mobility Assessment
-7. Psychosocial & Safety Concerns
-8. Plan of Care
+2. Reason for Admission
+3. Doctor's orders
+4. History & Diagnosis
+5. Physical Examination
+6. Head-to-Toe Assessment
+7. Functional & Mobility Assessment
+8. Psychosocial & Safety Concerns
+9. Skilled Nursing Frequency Recommendation
+10. Plan of Care
 
 Important:
 - Keep headings exactly as listed above.
