@@ -1,445 +1,333 @@
-"use client";
-
-import React, { useEffect, useRef, useState } from "react";
-
-type PatientNote = {
-  id: string;
-  createdAt: string;
-  text: string;
-};
-
-type Patient = {
-  id: string;
-  name: string;
-  location: string;
-  notes: PatientNote[];
-};
+// app/page.tsx
+import Link from "next/link";
 
 export default function Home() {
-  const [patients, setPatients] = useState<Patient[]>([]);
-  const [selectedPatientId, setSelectedPatientId] = useState<string | null>(
-    null
-  );
-  const [newPatientName, setNewPatientName] = useState("");
-  const [newPatientLocation, setNewPatientLocation] = useState("");
-  const [dictation, setDictation] = useState("");
-  const [generatedNote, setGeneratedNote] = useState("");
-  const [loadingNote, setLoadingNote] = useState(false);
-  const [errorMsg, setErrorMsg] = useState("");
-  const [isRecording, setIsRecording] = useState(false);
-  const [speechSupported, setSpeechSupported] = useState(false);
-
-  // SpeechRecognition instance
-  const recognitionRef = useRef<any | null>(null);
-
-  // Load patients from localStorage on first render
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      const stored = window.localStorage.getItem("hh-patients-v1");
-      if (stored) {
-        setPatients(JSON.parse(stored));
-      }
-    } catch (e) {
-      console.error("Error loading patients from localStorage", e);
-    }
-  }, []);
-
-  // Save patients to localStorage whenever they change
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem("hh-patients-v1", JSON.stringify(patients));
-    } catch (e) {
-      console.error("Error saving patients to localStorage", e);
-    }
-  }, [patients]);
-
-  // Set up browser speech recognition (no backend) 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const SpeechRecognition =
-      (window as any).SpeechRecognition ||
-      (window as any).webkitSpeechRecognition;
-
-    if (!SpeechRecognition) {
-      setSpeechSupported(false);
-      return;
-    }
-
-    setSpeechSupported(true);
-    const recognition = new SpeechRecognition();
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = "en-US";
-
-    recognition.onresult = (event: any) => {
-      let finalTranscript = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i];
-        const transcript = result[0].transcript;
-        if (result.isFinal) {
-          finalTranscript += transcript + " ";
-        }
-      }
-      if (finalTranscript) {
-        setDictation((prev) =>
-          prev
-            ? `${prev.trim()} ${finalTranscript.trim()}`
-            : finalTranscript.trim()
-        );
-      }
-    };
-
-    recognition.onend = () => {
-      setIsRecording(false);
-    };
-
-    recognitionRef.current = recognition;
-
-    return () => {
-      recognition.stop();
-      recognitionRef.current = null;
-    };
-  }, []);
-
-  const handleStartRecording = () => {
-    if (!speechSupported || !recognitionRef.current || isRecording) return;
-    setErrorMsg("");
-    setIsRecording(true);
-    try {
-      recognitionRef.current.start();
-    } catch (err) {
-      console.error("Error starting recognition", err);
-      setIsRecording(false);
-    }
-  };
-
-  const handleStopRecording = () => {
-    if (!recognitionRef.current) return;
-    try {
-      recognitionRef.current.stop();
-    } catch (err) {
-      console.error("Error stopping recognition", err);
-    }
-    setIsRecording(false);
-  };
-
-  const handleAddPatient = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newPatientName.trim()) {
-      setErrorMsg("Enter a patient name before adding.");
-      return;
-    }
-    const id = `p-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const newPatient: Patient = {
-      id,
-      name: newPatientName.trim(),
-      location: newPatientLocation.trim(),
-      notes: [],
-    };
-    setPatients((prev) => [...prev, newPatient]);
-    setSelectedPatientId(id);
-    setNewPatientName("");
-    setNewPatientLocation("");
-    setDictation("");
-    setGeneratedNote("");
-    setErrorMsg("");
-  };
-
-  const handleSelectPatient = (id: string) => {
-    setSelectedPatientId(id);
-    setDictation("");
-    setGeneratedNote("");
-    setErrorMsg("");
-  };
-
-  const handleRemovePatient = (id: string) => {
-    setPatients((prev) => prev.filter((p) => p.id !== id));
-    if (selectedPatientId === id) {
-      setSelectedPatientId(null);
-      setDictation("");
-      setGeneratedNote("");
-    }
-  };
-
-  const selectedPatient =
-    patients.find((p) => p.id === selectedPatientId) || null;
-
-  const handleGenerateNote = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (!selectedPatient) {
-      setErrorMsg("Select or add a patient first.");
-      return;
-    }
-
-    if (!dictation.trim()) {
-      setErrorMsg("Please dictate or type something before generating the note.");
-      return;
-    }
-
-    setLoadingNote(true);
-    setErrorMsg("");
-    setGeneratedNote("");
-
-    try {
-      const res = await fetch("/api/generate-note", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dictation }),
-      });
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Failed to generate note");
-      }
-
-      const data = await res.json();
-      const noteText: string = data.note || "No note generated.";
-      setGeneratedNote(noteText);
-
-      // Save note into this patient's history (latest on top)
-      const noteId = `n-${Date.now()}-${Math.random()
-        .toString(36)
-        .slice(2, 8)}`;
-      const createdAt = new Date().toLocaleString();
-
-      setPatients((prev) =>
-        prev.map((p) =>
-          p.id === selectedPatient.id
-            ? {
-                ...p,
-                notes: [
-                  { id: noteId, createdAt, text: noteText },
-                  ...p.notes,
-                ],
-              }
-            : p
-        )
-      );
-    } catch (err: any) {
-      console.error("Generate note error", err);
-      setErrorMsg(
-        err.message || "Something went wrong while generating the note."
-      );
-    } finally {
-      setLoadingNote(false);
-    }
-  };
-
   return (
-    <main className="min-h-screen bg-slate-100 flex justify-center p-4">
-      <div className="w-full max-w-6xl bg-white shadow-md rounded-2xl p-4 md:p-6 flex flex-col md:flex-row gap-4">
-        {/* Sidebar: Patient list */}
-        <aside className="w-full md:w-64 border border-slate-200 rounded-2xl p-3 flex flex-col gap-3">
-          <h2 className="text-base font-semibold text-slate-900">Patients</h2>
-
-          <form onSubmit={handleAddPatient} className="space-y-2">
-            <input
-              type="text"
-              value={newPatientName}
-              onChange={(e) => setNewPatientName(e.target.value)}
-              placeholder="Patient name"
-              className="w-full text-sm border border-slate-400 bg-white text-slate-900 placeholder-slate-400 rounded-xl px-2 py-1.5"
-            />
-            <input
-              type="text"
-              value={newPatientLocation}
-              onChange={(e) => setNewPatientLocation(e.target.value)}
-              placeholder="Location (optional)"
-              className="w-full text-sm border border-slate-400 bg-white text-slate-900 placeholder-slate-400 rounded-xl px-2 py-1.5"
-            />
-            <button
-              type="submit"
-              className="w-full text-sm rounded-xl bg-slate-900 text-white py-1.5"
-            >
-              Add Patient
-            </button>
-          </form>
-
-          <div className="border-t border-slate-200 pt-2 mt-1 space-y-1 max-h-80 overflow-y-auto">
-            {patients.length === 0 && (
-              <p className="text-xs text-slate-500">
-                No patients yet. Add one above.
-              </p>
-            )}
-
-            {patients.map((p) => (
-              <div
-                key={p.id}
-                className={`flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-sm cursor-pointer ${
-                  selectedPatientId === p.id
-                    ? "bg-slate-900 text-white"
-                    : "bg-slate-100 text-slate-900"
-                }`}
-                onClick={() => handleSelectPatient(p.id)}
-              >
-                <div className="flex-1">
-                  <div className="font-medium truncate">{p.name}</div>
-                  {p.location && (
-                    <div className="text-[11px] opacity-80 truncate">
-                      {p.location}
-                    </div>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className={`text-[11px] px-2 py-0.5 rounded-lg ${
-                    selectedPatientId === p.id
-                      ? "bg-white text-slate-900"
-                      : "bg-slate-200 text-slate-800"
-                  }`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleRemovePatient(p.id);
-                  }}
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
+    <main className="min-h-screen bg-gradient-to-b from-white via-slate-50 to-slate-100 text-slate-900">
+      {/* Navbar */}
+      <header className="border-b border-slate-200 bg-white/70 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-900 text-white text-sm font-semibold">
+              AD
+            </div>
+            <div className="flex flex-col">
+              <span className="text-sm font-semibold tracking-tight">
+                All Dynamic Nursing
+              </span>
+              <span className="text-xs text-slate-500">
+                Home Health Scribe Platform
+              </span>
+            </div>
           </div>
-        </aside>
 
-        {/* Main content */}
-        <section className="flex-1 flex flex-col gap-4">
-          <header className="space-y-1">
-            <h1 className="text-xl font-semibold text-slate-900">
-              Home Health AI Documentation – Dictation MVP
-            </h1>
-            <p className="text-xs md:text-sm text-slate-700">
-              Select a patient, dictate your full skilled nursing visit in one
-              box (OASIS-style), then generate an AI-formatted note. Notes are
-              saved per patient in this browser only.
-            </p>
-          </header>
+          <nav className="hidden items-center gap-6 text-sm text-slate-600 md:flex">
+            <a href="#features" className="hover:text-slate-900">Features</a>
+            <a href="#workflow" className="hover:text-slate-900">Workflow</a>
+            <a href="#who" className="hover:text-slate-900">Who it’s for</a>
+          </nav>
 
-          {/* Dictation + Generate form */}
-          <form onSubmit={handleGenerateNote} className="space-y-3">
-            <div className="space-y-2">
-              <label className="font-medium text-sm text-slate-900 block">
-                Dictation (free text or voice)
-                {selectedPatient && (
-                  <span className="ml-1 text-xs text-slate-500">
-                    – for {selectedPatient.name}
-                  </span>
-                )}
-              </label>
+          <div className="flex items-center gap-3">
+            <Link
+              href="/demo"
+              className="rounded-full border border-slate-300 px-4 py-2 text-xs md:text-sm font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50"
+            >
+              Try MVP demo
+            </Link>
+            <a
+              href="#contact"
+              className="hidden rounded-full bg-slate-900 px-4 py-2 text-xs md:text-sm font-medium text-white shadow-sm hover:bg-slate-800 md:inline-block"
+            >
+              Talk to us
+            </a>
+          </div>
+        </div>
+      </header>
 
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={handleStartRecording}
-                  disabled={!speechSupported || isRecording}
-                  className="px-3 py-1.5 rounded-xl text-xs md:text-sm text-white bg-blue-600 disabled:opacity-50"
-                >
-                  {isRecording ? "Recording..." : "Start Recording"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleStopRecording}
-                  disabled={!isRecording}
-                  className="px-3 py-1.5 rounded-xl text-xs md:text-sm text-white bg-red-600 disabled:opacity-50"
-                >
-                  Stop Recording
-                </button>
-                {!speechSupported && (
-                  <span className="text-[11px] text-red-600">
-                    Speech recognition not supported in this browser. Type
-                    instead.
-                  </span>
-                )}
+      {/* Hero */}
+      <section className="mx-auto flex max-w-6xl flex-col items-center gap-10 px-4 py-14 md:flex-row md:py-20">
+        <div className="w-full md:w-1/2">
+          <p className="mb-3 inline-flex items-center rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-medium text-slate-600 shadow-sm">
+            Built by a RN for home health nurses
+          </p>
+          <h1 className="mt-2 text-3xl font-semibold leading-tight tracking-tight text-slate-900 md:text-4xl lg:text-5xl">
+            Stop drowning in charting.
+            <span className="block text-slate-500">
+              Capture your visit once. Get clean notes every time.
+            </span>
+          </h1>
+          <p className="mt-5 text-sm leading-relaxed text-slate-600 md:text-base">
+            All Dynamic Nursing is a simple web app that lets home health nurses
+            securely record their patient visit and turn it into structured
+            notes in minutes.
+          </p>
+
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+            <Link
+              href="/demo"
+              className="inline-flex items-center justify-center rounded-full bg-slate-900 px-6 py-3 text-sm font-medium text-white shadow-md hover:bg-slate-800"
+            >
+              Try the MVP demo
+            </Link>
+            <a
+              href="#workflow"
+              className="inline-flex items-center justify-center rounded-full border border-slate-300 bg-white px-6 py-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              See how it works
+            </a>
+          </div>
+
+          <p className="mt-4 text-xs text-slate-500">
+            Designed for small agencies and independent home health nurses.
+          </p>
+        </div>
+
+        {/* Preview Card (kept, but screenshot removed) */}
+        <div className="w-full md:w-1/2">
+          <div className="relative mx-auto max-w-md rounded-3xl border border-slate-200 bg-white p-4 shadow-xl">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
+                <span className="text-[11px] font-medium text-slate-600">
+                  Live visit recording
+                </span>
+              </div>
+              <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] text-slate-500">
+                HIPAA-aware workflow
+              </span>
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+              <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100 px-3 py-2">
+                <span className="text-[11px] font-medium text-slate-700">
+                  Home Health Scribe MVP
+                </span>
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] text-emerald-700">
+                  Recording
+                </span>
               </div>
 
-              <textarea
-                value={dictation}
-                onChange={(e) => setDictation(e.target.value)}
-                placeholder="Example: SN visit for John Doe, 72 y/o male with CHF and DM2. Time in 1400, time out 1530. Lives alone in 1-story home, daughter Sarah (emergency contact 555-123-4567) checks in twice weekly. Pharmacy CVS on Main St in Pasadena. Primary MD Dr. Smith. Code status Full Code. Low-sodium diet, fair adherence. Functional status: ambulates with walker... Include psychosocial & safety concerns and head-to-toe findings."
-                className="w-full border border-slate-500 bg-white text-slate-900 placeholder-slate-400 rounded-xl p-3 min-h-[200px] text-sm resize-vertical"
-              />
-            </div>
-
-            <div className="flex justify-between items-center gap-4">
-              {errorMsg && (
-                <p className="text-xs md:text-sm text-red-600 max-w-xs">
-                  {errorMsg}
-                </p>
-              )}
-              <button
-                type="submit"
-                disabled={
-                  loadingNote || !dictation.trim() || !selectedPatient
-                }
-                className="ml-auto px-4 py-2 rounded-xl border border-slate-900 bg-slate-900 text-white text-xs md:text-sm disabled:opacity-60"
-              >
-                {loadingNote ? "Generating..." : "Generate Note"}
-              </button>
-            </div>
-          </form>
-
-          {/* Latest generated note */}
-          <section className="space-y-2">
-            <h2 className="text-sm md:text-base font-semibold text-slate-900">
-              Generated OASIS-Style Note
-            </h2>
-            <textarea
-              readOnly
-              value={generatedNote}
-              placeholder="Your latest AI-generated note for this patient will appear here."
-              className="w-full border border-slate-500 bg-white text-slate-900 placeholder-slate-400 rounded-xl p-3 min-h-[220px] text-sm whitespace-pre-wrap"
-            />
-          </section>
-
-          {/* Note history per patient */}
-          <section className="space-y-2 border-top border-slate-200 pt-3">
-            <h3 className="text-sm md:text-base font-semibold text-slate-900">
-              {selectedPatient
-                ? `${selectedPatient.name} – Note History`
-                : "Note History"}
-            </h3>
-
-            {!selectedPatient && (
-              <p className="text-xs text-slate-500">
-                Select a patient to view their note history.
-              </p>
-            )}
-
-            {selectedPatient && selectedPatient.notes.length === 0 && (
-              <p className="text-xs text-slate-500">
-                No notes yet for this patient. Generate a note to see it here.
-              </p>
-            )}
-
-            {selectedPatient && selectedPatient.notes.length > 0 && (
-              <div className="space-y-2 max-h-64 overflow-y-auto">
-                {selectedPatient.notes.map((note) => (
-                  <div
-                    key={note.id}
-                    className="border border-slate-200 rounded-xl p-2 text-xs md:text-sm bg-slate-50"
-                  >
-                    <div className="flex justify-between items-center mb-1">
-                      <span className="font-medium text-slate-900">
-                        Visit note
-                      </span>
-                      <span className="text-[11px] text-slate-500">
-                        {note.createdAt}
-                      </span>
+              <div className="grid gap-0 border-b border-slate-200 bg-white sm:grid-cols-[1.2fr,1fr]">
+                <div className="border-r border-slate-200 p-3">
+                  <p className="mb-1 text-[11px] font-semibold text-slate-700">
+                    Visit audio
+                  </p>
+                  <div className="mt-2 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                    <div className="h-7 w-7 rounded-full bg-slate-900/90" />
+                    <div className="flex-1">
+                      <div className="mb-1 h-1 rounded-full bg-slate-200" />
+                      <div className="flex items-center justify-between text-[10px] text-slate-500">
+                        <span>00:12</span>
+                        <span>07:43</span>
+                      </div>
                     </div>
-                    <p className="whitespace-pre-wrap text-slate-800">
-                      {note.text}
+                  </div>
+                  <p className="mt-3 text-[11px] text-slate-500">
+                    “How are you feeling since the hospital? Any new shortness
+                    of breath or chest pain?”
+                  </p>
+                </div>
+
+                <div className="p-3">
+                  <p className="mb-1 text-[11px] font-semibold text-slate-700">
+                    Structured note
+                  </p>
+                  <div className="space-y-2 text-[10px] leading-relaxed text-slate-600">
+                    <p>
+                      <span className="font-semibold text-slate-800">
+                        HPI:
+                      </span>{" "}
+                      78 y/o male seen at home post-CHF exacerbation. Mild
+                      fatigue, denies acute SOB.
+                    </p>
+                    <p>
+                      <span className="font-semibold text-slate-800">
+                        Assessment:
+                      </span>{" "}
+                      Lungs clear, trace edema, meds verified.
+                    </p>
+                    <p>
+                      <span className="font-semibold text-slate-800">
+                        Plan:
+                      </span>{" "}
+                      Reinforce diet, weights, med adherence, cardiology f/u.
                     </p>
                   </div>
-                ))}
+                </div>
               </div>
-            )}
-          </section>
-        </section>
-      </div>
+
+              <div className="flex items-center justify-between bg-slate-50 px-3 py-2">
+                <span className="text-[10px] text-slate-500">
+                  One visit ➜ ready-to-sign note
+                </span>
+                <Link
+                  href="/demo"
+                  className="text-[10px] font-medium text-slate-900 underline underline-offset-2"
+                >
+                  Open MVP demo
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Features */}
+      <section id="features" className="border-y border-slate-200 bg-white/80">
+        <div className="mx-auto max-w-6xl px-4 py-10 md:py-14">
+          <h2 className="text-xl font-semibold text-slate-900 md:text-2xl">
+            Built around the home health visit, not the office.
+          </h2>
+          <p className="mt-2 max-w-2xl text-sm text-slate-600">
+            A workflow designed by a working RN to reduce charting time without
+            losing accuracy.
+          </p>
+
+          <div className="mt-8 grid gap-4 md:grid-cols-3">
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-sm font-semibold text-slate-900">
+                One-tap visit capture
+              </p>
+              <p className="mt-2 text-sm text-slate-600">
+                Press record and focus on your patient. The app handles the rest.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-sm font-semibold text-slate-900">
+                Structured note templates
+              </p>
+              <p className="mt-2 text-sm text-slate-600">
+                Convert natural conversation into clean, agency-ready notes.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-sm font-semibold text-slate-900">
+                Agency-friendly exports
+              </p>
+              <p className="mt-2 text-sm text-slate-600">
+                Export into formats that easily plug into existing workflows.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Workflow */}
+      <section id="workflow" className="mx-auto max-w-6xl px-4 py-12 md:py-16">
+        <h2 className="text-xl font-semibold text-slate-900 md:text-2xl">
+          A simple three-step workflow.
+        </h2>
+        <p className="mt-2 max-w-2xl text-sm text-slate-600">
+          The MVP proves the core workflow: record → structure → finalize.
+        </p>
+
+        <div className="mt-8 grid gap-4 md:grid-cols-3">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+            <p className="text-xs font-semibold uppercase text-slate-500">
+              Step 1
+            </p>
+            <p className="mt-1 text-sm font-semibold text-slate-900">
+              Start visit & record
+            </p>
+            <p className="mt-2 text-sm text-slate-600">
+              Select your patient, hit record, and complete your visit normally.
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+            <p className="text-xs font-semibold uppercase text-slate-500">
+              Step 2
+            </p>
+            <p className="mt-1 text-sm font-semibold text-slate-900">
+              Auto-structured notes
+            </p>
+            <p className="mt-2 text-sm text-slate-600">
+              Automatically organized into HPI, assessment, interventions, and education.
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+            <p className="text-xs font-semibold uppercase text-slate-500">
+              Step 3
+            </p>
+            <p className="mt-1 text-sm font-semibold text-slate-900">
+              Review & export
+            </p>
+            <p className="mt-2 text-sm text-slate-600">
+              Make edits, confirm details, export for your agency.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Who & Contact */}
+      <section id="who" className="border-t border-slate-200 bg-slate-900 text-slate-50">
+        <div className="mx-auto max-w-6xl px-4 py-12 md:py-16">
+          <div className="grid gap-10 md:grid-cols-[1.3fr,1fr]">
+            <div>
+              <h2 className="text-xl font-semibold md:text-2xl">
+                Designed for real-world home health.
+              </h2>
+              <p className="mt-2 max-w-xl text-sm text-slate-300">
+                Whether you run an agency or work independently, this tool helps
+                reduce documentation stress.
+              </p>
+
+              <div className="mt-6 grid gap-4 text-sm text-slate-200 md:grid-cols-2">
+                <div>
+                  <p className="font-semibold">Agencies</p>
+                  <p className="mt-1 text-slate-300">
+                    Pilot with a small nurse group and measure charting time saved.
+                  </p>
+                </div>
+                <div>
+                  <p className="font-semibold">Individual RNs</p>
+                  <p className="mt-1 text-slate-300">
+                    Use it during your visits and bring results to your leadership team.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div id="contact" className="rounded-2xl bg-slate-950/40 p-5">
+              <p className="text-sm font-semibold text-slate-50">
+                Get early access or book a live demo.
+              </p>
+              <p className="mt-2 text-xs text-slate-300">
+                I’m onboarding 1–2 agencies and a select group of nurses.
+              </p>
+
+              <div className="mt-4 space-y-2 text-xs text-slate-200">
+                <p>Email: <span className="font-medium">support@alldynamicnursing.com</span></p>
+                <p>Or fill out the interest form on the demo page.</p>
+              </div>
+
+              <Link
+                href="/demo"
+                className="mt-5 inline-flex w-full items-center justify-center rounded-full bg-white px-4 py-2.5 text-sm font-medium text-slate-900 hover:bg-slate-100"
+              >
+                Go to MVP demo
+              </Link>
+            </div>
+          </div>
+
+          <p className="mt-10 text-center text-[11px] text-slate-500">
+            © {new Date().getFullYear()} All Dynamic Nursing. All rights reserved.
+          </p>
+        </div>
+      </section>
     </main>
   );
 }
+
+
+
+
+
+
+
 
 
 
